@@ -1,8 +1,7 @@
 import type { ToolDefinition } from './registry'
-import { join, relative } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import fg from 'fast-glob'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { resolveWorkspacePath } from '../workspace'
 
 
 // 全局搜索
@@ -13,7 +12,7 @@ export const globTool: ToolDefinition = {
     type: 'object',
     properties: {
       pattern: { type: 'string', description: '搜索模式，如 "**/*.ts"、"src/*.json"' },
-      path: { type: 'string', description: '搜索起始目录。默认当前项目目录；传工作区里的子目录名可搜索办公文档' },
+      path: { type: 'string', description: '搜索起始目录，默认当前目录' },
     },
     required: ['pattern'],
     additionalProperties: false,
@@ -22,7 +21,7 @@ export const globTool: ToolDefinition = {
   isReadOnly: true,
   execute: async ({ pattern, path = '.' }: { pattern: string; path?: string }) => {
     const results = await fg(pattern, {
-      cwd: resolveWorkspacePath(path).path,
+      cwd: resolve(path),
       ignore: ['node_modules/**', '.git/**'],
       dot: false,
       onlyFiles: true,
@@ -50,7 +49,7 @@ export const grepTool: ToolDefinition = {
   isReadOnly: true,
   maxResultChars: 3000,
   execute: async ({ pattern, path = '.' }: { pattern: string; path?: string }) => {
-    const baseDir = resolveWorkspacePath(path).path;
+    const baseDir = resolve(path);
     const regex = new RegExp(pattern, 'i');
     const matches: string[] = [];
     const SKIP = new Set(['node_modules', '.git', 'dist']);

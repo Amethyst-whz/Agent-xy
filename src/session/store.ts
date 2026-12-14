@@ -46,28 +46,24 @@ export class SessionStore {
 
   // 从会话文件加载消息
   load(): ModelMessage[] {
-    return this.loadEntries().map(entry => entry.message)
-  }
-
-  loadEntries(): SessionEntry[] {
     if (!existsSync(this.filePath)) return []
     const content = readFileSync(this.filePath, 'utf-8').trim()
     if (!content) return []
 
-    const entries: SessionEntry[] = []
+    const messages: ModelMessage[] = []
     for (const line of content.split('\n')) {
       if (!line.trim()) continue
       try {
         const entry: SessionEntry = JSON.parse(line)
         if (entry.type === 'message') {
-          entries.push(entry)
+          messages.push(entry.message)
         }
       } catch {
         // skip malformed lines
       }
     }
 
-    return entries
+    return messages
   }
 
   // 检查会话文件是否存在

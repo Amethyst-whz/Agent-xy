@@ -3,7 +3,7 @@ const RESPONSES: Record<string, string> = {
   greeting: '你好！虽然是模拟的，但流式输出的效果和真实 API 一致 :)',
   name: '你刚才告诉我了呀！我能"记住"是因为代码把对话历史传给了我。',
   intro: '我是通义千问（模拟版），在本地模拟回复，机制和真实 API 完全一致。',
-  code:'模拟模式'
+  code: '模拟模式下我没法真的写代码，但流式输出的体验你已经感受到了。填上真实的 API_KEY 后就能解锁完整能力。',
 };
 
 function getMsgText(msg: any): string {
@@ -27,10 +27,6 @@ function findUserName(prompt: any[]): string | null {
   return null;
 }
 
-const USAGE = {
-  inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
-  outputTokens: { total: 20, text: 20, reasoning: undefined },
-};
 
 function pickResponse(prompt: any[]): string {
   const last = extractUserText(prompt);
@@ -45,6 +41,13 @@ function pickResponse(prompt: any[]): string {
   if (last.includes('代码') || last.includes('code') || last.includes('函数')) return RESPONSES.code;
   return RESPONSES.default;
 }
+
+
+const USAGE = {
+  inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 20, text: 20, reasoning: undefined },
+};
+
 
 // 模拟模型的流式输出
 function createDelayedStream(chunks: any[], delayMs = 30) {
@@ -66,16 +69,17 @@ function createDelayedStream(chunks: any[], delayMs = 30) {
   })
 }
 
+
 export function createMockModel() {
   return {
-    specificationVersion: 'v2' as const,
-    provider: 'mock' as const,
-    modelId: 'mock-model',
+    specificationVersion: 'v4' as const,
+    provider: 'mock',
+    modeId: 'mock-model',
 
     async doGenerate({ prompt }: any) {
       return {
-        content: [{type: 'text' as const, text: pickResponse(prompt)}],
-        finishReason: 'stop' as const,
+        content: [{ type: 'text' as const, text: pickResponse(prompt) }],
+        finishReason: { unified: 'stop' as const, raw: undefined },
         usage: USAGE,
         warnings: [],
       }
@@ -88,9 +92,10 @@ export function createMockModel() {
         { type: 'text-start', id },
         ...text.split('').map((char: string) => ({ type: 'text-delta', id, delta: char })),
         { type: 'text-end', id },
-        { type: 'finish', finishReason: 'stop', usage: USAGE },
+        { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage: USAGE },
       ];
       return { stream: createDelayedStream(chunks, 30) };
     },
-  };
+
+  }
 }

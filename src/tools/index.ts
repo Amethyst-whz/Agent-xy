@@ -3,8 +3,6 @@ import { readFileTool, writeFileTool, editFileTool, listDirectoryTool } from './
 import { globTool, grepTool } from './search-tools'
 import { bashTool } from './shell-tools'
 import { pickSearchTool, webFetchTool } from './web-search'
-// 办公文档工具（Excel / Word / PDF）统一放在 ./office 目录，清单在 ./office/index.ts
-import { officeTools } from './office'
 
 
 export const allTools: ToolDefinition[] = [
@@ -17,8 +15,6 @@ export const allTools: ToolDefinition[] = [
   bashTool,
   pickSearchTool(),
   webFetchTool,
-  // 办公文档解析（Office 文档是二进制/压缩包，read_file 读出来是乱码）
-  ...officeTools,
 ]
 
 
@@ -32,6 +28,3 @@ export {
   grepTool,
   bashTool,
 }
-
-// 办公文档工具：read_excel / read_word / read_pdf
-export * from './office'

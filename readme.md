@@ -171,162 +171,22 @@ agent: [调用get_waether 工具] -> 南昌今天晴，30摄氏度，东南风2�
      1. 用LLM 来将上下文的摘要提取出来，作为新对话的上下文
 
     * 上下文中有哪些内容？
-  1. System Prompt  （不能压）
-  2. 用户输入         （不能压）
-  3. 工具调用的结果    （压）
-  4. 历史对话记录     （压）  
+      1. System Prompt  （不能压）
+      2. 用户输入         （不能压）
+      3. 工具调用的结果    （压）
+      4. 历史对话记录     （压）  
 
-### 不需要LLM即时压缩上下文
- - 与其等到上下文爆了再压缩，不如一开始就少放点东西
+    ### 不需要LLM即时压缩上下文
+     - 与其等到上下文爆了再压缩，不如一开始就少放点东西
 
-  1. 当前的上文用了多少token，精确的token计算得靠API返回 usage.prompt_tokens，但是这得再API调用完才能拿到，而在API调用之前，我们需要先估算一下token用量来判断 要不要干预
+     1. 当前的上文用了多少token，精确的token计算得靠API返回 usage.prompt_tokens，但是这得再API调用完才能拿到，而在API调用之前，我们需要先估算一下token用量来判断 要不要干预
 
-  2. 工具返回的值可能会截断的阈截断的阈值应该是动态的，根据上下文的使用率来调整
-    - openClaw双重约束： 单个工具结果不超多上下文窗口的 50%， 总上下文不超过上下文窗口的 75%
+    2. 工具返回的值可能会截断的阈截断的阈值应该是动态的，根据上下文的使用率来调整
+      - openClaw双重约束： 单个工具结果不超多上下文窗口的 50%， 总上下文不超过上下文窗口的 75%
 
-  3. TTL 修剪 -- 时间衰减
-    - 老的工具得到的结果几乎不会被使用，所以可以被修剪掉
+    3. TTL 修剪 -- 时间衰减
+      - 老的工具得到的结果几乎不会被使用，所以可以被修剪掉
 
-    1. 软修剪（5分钟）
-    2. 硬清除（10分钟）
-
-
-----# 文档处理工具（Excel / Word / PDF）
-
-  办公文档是二进制 / 压缩包格式，`read_file` 按 UTF-8 读出来只有乱码 —— 所以单独做了一层解析工具。
-
-  **代码位置：`src/tools/office/`（新增/删除办公文档工具只改这个目录，`src/tools/index.ts` 里通过 `officeTools` 一次性挂载）**
-
-  ```text
-  src/tools/office/
-    index.ts          # 工具清单（officeTools）+ 统一出口
-    document-utils.ts # 共享层：路径防御 / 脏值净化 / 表头识别 / 分页截断 / HTML 块解析
-    excel-tools.ts    # read_excel
-    word-tools.ts     # read_word
-    pdf-tools.ts      # read_pdf
-  ```
-
-  ## 依赖
-
-  ```bash
-  pnpm add "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz" mammoth pdf-parse
-  ```
-
-  - `xlsx`：用 SheetJS 官方 CDN 版本（npm 上的 `xlsx` 停在 0.18.5，有已知漏洞；官方已迁出 npm）
-  - `mammoth`：docx → HTML，表格结构不丢（纯 JS，无原生依赖）
-  - `pdf-parse` v2：原生 ESM，按页提取文本
-
-  ## 三个工具
-
-  | 工具 | 模式 | 典型用法 |
-  | --- | --- | --- |
-  | `read_excel` | `overview` / `preview` / `search` | 先 overview 摸清有几张 Sheet、表头在第几行；再 search 查"张三在哪个考场" |
-  | `read_word` | `outline` / `text` / `tables` / `search` | 先 outline 看标题树与表格清单；再 search 定位到"表格1 第3行第4列" |
-  | `read_pdf` | `info` / `text` / `search` | 按真实页码读取，`pages="1-5,8"` 指定范围 |
-
-  ## 关键设计
-
-  1. **表头动态识别**：扫描前 15 行打分（非空格数、唯一性、文本长度、是否像数字、与下一行密度是否对齐），
-     跳过空行与大标题合并行；再依据"横向合并指纹"（合并填充后行内出现重复值）向上/向下扩展，还原 `语文 / 期中` 这类两行复合表头
-  2. **合并单元格还原**：按 `!merges` 用左上角值向右/向下填充，纵向合并的重复表头自动去重
-  3. **脏值净化**：null / undefined / Date / 数字 / 布尔 / 公式 / 错误值 → 统一 trim 后的字符串；
-     日期归一化为 ISO，数值保留原文件显示格式（百分比、金额、学号前导零），需要精确值用 `rawValues: true`
-  4. **Token 保护**：单元格截断（`maxCellChars`）+ 行分页（`offset/limit`）+ 整体字符预算（12000）+ 注册表 `maxResultChars` 三层
-  5. **依据事实**：每条结果都带 `Sheet 名 + Excel 行号` / `第 N 段` / `表格K 第R行第C列` / `第 N 页`，可回溯原文，查不到就返回"未在文件中检索到"
-  6. **工具路由**：`read_file` 遇到 xlsx/docx/pdf 会提示改用对应工具，避免模型读出一堆乱码后产生幻觉
-  7. **解析缓存**：同一文件按 mtime+size 缓存最近 3 个工作簿/文档，Agent "先 overview 再 search" 不会重复解析
-
-  ## 自测
-
-  ```bash
-  pnpm run fixtures    # 生成脏数据夹具（大标题合并行/空行/复合表头/跨页表头/公式/日期/空表/.xls/.csv/中文 docx/PDF）
-  pnpm run test:docs   # 77 项断言：表头识别、跨表检索、分页游标、错误降级、工作区解析、输出体积
-  ```
-
-# 工作区：怎么把 Excel 交给 Agent
-
-  问题：所有工具的路径原本都按 `process.cwd()` 解析 —— 换个终端、换个启动脚本，agent 就找不到文件了。
-
-  方案：统一锚定到工作区（`src/workspace.ts`）
-
-  - 工作区目录：环境变量 `WORKSPACE_DIR`，默认 `<项目目录>/workspace`
-  - **相对路径**：先在工作区里找 → 找不到再退回项目目录（并回传 `pathNote` 说明）
-  - **`./` 开头**：显式相对项目目录（改代码文件用，如 `./src/index.ts`）
-  - **绝对路径**：原样使用，工作区外的文件也能读
-
-  投喂流程：
-
-  ```powershell
-  copy D:\旅梦资料\成绩表.xlsx workspace\
-  pnpm start
-  #  You: 读 成绩表.xlsx，统计各班人数
-  ```
-
-  启动时会打印工作区目录；系统提示末尾会注入"工作区 + 当前文件清单"，所以直接说文件名即可。
-  （放最后是为了不影响前面静态提示词的 KV Cache 命中 —— 文件清单是会变的内容）
-
-  安全与卫生：`.gitignore` 已忽略 `workspace/` 与 `.sessions/`，学生名单、成绩等敏感数据不会被提交。
-
---------------------- 杂项 -------------------------
-# 项目名字 ：小因（xy）
-
-## 常用 Git 操作
-
-本仓库**同时托管在 GitHub 和 Gitee**，两边都要推。
-在 `D:\AAA旅梦` 下跑根目录的脚本最省事（每个平台各自重试并汇报结果）：
-
-```powershell
-.\push-all.ps1 -Repos agent
-```
-
-手动推也可以（两个平台分别推）：
-
-```bash
-# 1. 提交（一次）
-git add .
-git commit -m "feat: xxx"
-
-# 2. 推两个平台
-git push origin main   # GitHub
-git push gitee  main   # Gitee
-```
-
-### 远程仓库
-
-| 远程 | 平台 | 地址 |
-| --- | --- | --- |
-| `origin` | GitHub | https://github.com/Amethyst-whz/Agent-xy.git |
-| `gitee` | Gitee | https://gitee.com/amethyst_whz/agent-xy.git |
-
-### 提交身份与绿点（重要，别乱改）
-
-绿点只认一件事：**提交里的 author email 有没有绑定到那个平台的账号**。
-
-- 本仓库统一用 `1023911002@qq.com`，它在 GitHub 和 Gitee 两边都已绑定，所以两个平台都计绿点。
-- ⚠️ **不要**改成任一平台的 noreply：
-  - GitHub noreply `204489340+Amethyst-whz@users.noreply.github.com` —— 只有 GitHub 认；
-  - Gitee noreply `17286562+amethyst_whz@user.noreply.gitee.com` —— 只有 Gitee 认。
-
-  本仓库在两个平台都有，一改就必有一边白干（这正是 2026-09-13/14 在 GitHub 丢绿点的原因）。
-- ⚠️ Gitee 有「**邮箱隐私保护**」：若把 `1023911002@qq.com` 设为 Gitee 保密邮箱，
-  推 Gitee 会被服务端 hook 直接拒绝，报 `Push will publish a hidden email, make email public or abandon related commits`。
-  保持该邮箱在 Gitee 为公开即可。
-
-### 推送失败怎么办（GitHub 直连很慢）
-
-GitHub 直连是通的，但很慢（实测单次请求 6~12 秒）且偶尔掉线，所以失败是常态，**重跑就行**。
-`push-all.ps1` 已内置每个平台 3 次重试。开了代理软件时可以临时走代理：
-
-```bash
-git -c http.https://github.com.proxy=http://127.0.0.1:7897 push origin main
-```
-
----
-
-# 项目起手
-1. pnpm init 初始化项目
-2. pnpm install typescript --save-dev 安装typescript
-3. tsc --init 初始化tsconfig.json
-
-4. pnpm add ai @ai-sdk/openai dotenv   (ai 这个SDK 主要是以openai的标准用来调用openai的api)
-5. pnpm add -D tsx @types/node
+       1. 软修剪（5分钟）
+       2. 硬清除（10分钟）
+ 

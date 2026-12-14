@@ -24,7 +24,6 @@ export function isRetryable(error: unknown) {
   
 }
 
-
 // 指数退避 + 随机抖动
 export function calculateDelay(attempt: number, baseMs = 500, maxMs = 30000): number {
   const exponential = baseMs * Math.pow(2, attempt - 1)
@@ -37,3 +36,4 @@ export function calculateDelay(attempt: number, baseMs = 500, maxMs = 30000): nu
 export function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
+
